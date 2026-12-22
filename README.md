@@ -6,9 +6,11 @@
 
 **crOffice is a free desktop suite for Word, Excel, PowerPoint, and Markdown files.** Open a report beside its spreadsheet, check the figures, and update your presentation in the same window. All four editors work offline. The optional **Edit with Codex** panel can help you revise text and analyze data.
 
-crOffice combines a native Office Open XML engine with Chromium’s cross-platform desktop technology. The current desktop build runs on **Linux**. You can exchange DOCX, XLSX, and PPTX files with colleagues using Microsoft Office on **Windows and macOS** without converting the files.
+crOffice pairs a native Office Open XML engine with **Chromium Views**. It uses **Mojo** to send work such as filtering a large spreadsheet or rendering slide previews to local processes, so the editor can keep handling input while those jobs run.
 
-[Browse releases](https://github.com/libcr/crOffice/releases) · [Screenshots](#screenshots) · [Get started](#get-started) · [Office compatibility](#compatibility-with-microsoft-office) · [Chromium desktop](#built-on-chromium) · [Edit with Codex](#edit-with-codex) · [Visit libcr](https://libcr.github.io/)
+The current desktop build runs on **Linux**. You can exchange DOCX, XLSX, and PPTX files with colleagues using Microsoft Office on **Windows and macOS** without converting the files.
+
+[Browse releases](https://github.com/libcr/crOffice/releases) · [Screenshots](#screenshots) · [Get started](#get-started) · [Office compatibility](#compatibility-with-microsoft-office) · [Chromium desktop](#built-on-chromium) · [Mojo and Mojom](#mojo-and-mojom) · [Edit with Codex](#edit-with-codex) · [Visit libcr](https://libcr.github.io/)
 
 ## Four editors, one workspace
 
@@ -89,11 +91,41 @@ crOffice uses **Chromium Views** and **libcr** to give all four editors a common
 - **Keep headings in view.** Grid draws frozen and scrolling panes on separate layers. It keeps nearby cells ready to display so a short scroll can move a layer without redrawing every cell.
 - **Graphics acceleration when available.** Skia draws text and graphics. Chromium’s Viz compositor combines layers using the GPU when available and falls back to software rendering when needed.
 
+### Mojo and Mojom
+
+Suppose you filter a large worksheet by region, then add another region to the filter. Grid can reuse the calculation worker’s cached copy of the unchanged column. Grid sends the updated criteria with a key for that copy, and the worker returns compact bit masks indicating which rows to hide.
+
+**Mojom** defines the interfaces and message types. Chromium generates C++ bindings from the `.mojom` files at build time. **Mojo** carries requests and replies between processes at runtime.
+
+The main process owns the open documents and the UI. It launches workers from the same crOffice executable as needed and shares them across tabs. Each worker accepts only the operations assigned to its role.
+
+| Worker role | Examples of work it handles |
+| --- | --- |
+| `document-service` | Check Office archives, read XML parts, decode Excel shared strings, and match fonts. |
+| `layout-service` | Identify possible line breaks and plan table widths in Writer, calculate AutoFit sizes in Grid, and prepare shape positions in Slide. |
+| `render-service` | Decode images, rasterize SVGs, and draw slide thumbnails and document history previews. |
+| `typeset-service` | Render equations and Mermaid diagrams for Markdown. |
+| `syntax-service` | Parse Markdown fragments, highlight code with Tree-sitter, and search document text. |
+| `calculation-service` | Filter and sort rows, summarize selections, and evaluate batches of supported formulas. |
+| `output-service` | Compress changed Office parts, validate saved copies, render print pages, and stream PDF output. |
+| `script-service` | Run Codex editing scripts in V8 against a draft or snapshot. |
+
+The `OfficeWorker` interface in `mojom/office_worker.mojom` defines four calls. `Execute` submits a `Work` request and returns a `WorkResult` asynchronously. The editor can raise a job’s priority with `Promote`, request cancellation with `Cancel`, and free session resources with `Release`.
+
+- **Prioritize what’s visible.** When you switch tabs, a queued preview can move up in priority without starting a duplicate job. As you type in Find, a newer query can cancel an older one for the same document.
+- **Limit data transfers.** Workers can read large inputs through read-only file handles or shared memory. PDF bytes flow back through a bounded Mojo data pipe, so the main process can write the file as chunks arrive.
+- **Recover from interruptions.** If a worker disconnects, crOffice can restart it and retry eligible read-only jobs once. This retry policy excludes editing scripts and file writes.
+- **Avoid unnecessary process overhead.** For operations such as line breaking and formula evaluation, crOffice weighs the size of the job and recent communication costs. Small jobs can stay in the main process.
+
 ## Get started
 
 Choose a document type on the start page, or search recent files by name and filter them by format. Switch between a list and a grid of document previews.
 
 To compare two files, open them in separate tabs and drag one tab to an edge of the window. Drop it when the split preview appears. Drag the divider to give either document more room.
+
+To reopen your tabs and split views, enable **Restore open documents and split views on startup** in **Settings → General**. It’s off by default. Under **Document loading**, choose **On demand** to load tabs as you open them, **Balanced** to preload a limited set based on available memory, or **Load all** to preload the whole workspace.
+
+If a Word, Excel, or PowerPoint file looks different on this computer, open **Info → Fonts used**. You can identify missing fonts and install them from local font files.
 
 For Markdown, switch between **Visual** and **Source** to check how a formatted table or code block is written. The editor maps visual edits back to the underlying plain text and uses Tree-sitter to highlight code.
 
@@ -113,6 +145,11 @@ Install the Codex CLI, sign in, and make sure crOffice can find `codex` on your 
 
 For example, open a report and a workbook side by side. In the report’s Codex panel, type `@`, choose the workbook, and ask “Summarize quarterly sales by region and insert a table at the cursor.”
 
-crOffice connects to the local Codex CLI through its app-server. Chromium’s **V8** JavaScript engine runs the proposed edits on a working copy. crOffice checks the document version before applying them. If the script fails, crOffice discards the batch. You can undo a successful batch in one step. Press **Ctrl+S** to save it.
+crOffice connects to the local Codex CLI through its app-server. By default, a local worker runs the proposed JavaScript in Chromium’s **V8** engine.
+
+- For **Word, Excel, and PowerPoint**, each script gets a dedicated Mojo connection to `ScriptHost`. The host applies document operations to a private draft.
+- For **Markdown**, the worker receives a snapshot of the source and returns text edits. The editor checks the ranges for invalid boundaries and overlaps.
+
+crOffice checks the document version before applying the edits. If the script fails, crOffice discards the batch. You can undo a successful batch in one step. Press **Ctrl+S** to save it.
 
 **Privacy.** Codex requests can include document content. Codex can also search the web and run local commands in a read-only sandbox. Use offline editing for material you do not want to share with an AI service.
