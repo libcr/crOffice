@@ -10,7 +10,7 @@ crOffice pairs a native Office Open XML engine with **Chromium Views**. It uses 
 
 The current desktop build runs on **Linux**. You can exchange DOCX, XLSX, and PPTX files with colleagues using Microsoft Office on **Windows and macOS** without converting the files.
 
-[Browse releases](https://github.com/libcr/crOffice/releases) · [Screenshots](#screenshots) · [Get started](#get-started) · [Office compatibility](#compatibility-with-microsoft-office) · [Chromium desktop](#built-on-chromium) · [Mojo and Mojom](#mojo-and-mojom) · [Edit with Codex](#edit-with-codex) · [Visit libcr](https://libcr.github.io/)
+[Browse releases](https://github.com/libcr/crOffice/releases) · [Screenshots](#screenshots) · [Get started](#get-started) · [Office compatibility](#compatibility-with-microsoft-office) · [Built on Chromium](#built-on-chromium) · [Mojo and Mojom](#mojo-and-mojom) · [Visit libcr](https://libcr.github.io/)
 
 ## Four editors, one workspace
 
